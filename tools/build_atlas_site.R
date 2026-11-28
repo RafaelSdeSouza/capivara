@@ -52,5 +52,15 @@ stopifnot(file.copy(gallery, file.path(dest, "gallery.html"), overwrite = TRUE),
           file.copy(viewer, file.path(dest, "index.html"), overwrite = TRUE),
           file.copy(file.path(out, "atlas.json"), file.path(dest, "demo.json"),
                     overwrite = TRUE))
+observed <- system.file("atlas", "data", "8602-12705", "views.json",
+                        package = "capivara", mustWork = TRUE)
+observed_bundle <- jsonlite::read_json(observed, simplifyVector = TRUE)
+stopifnot(identical(observed_bundle$object, "8602-12705"),
+          identical(observed_bundle$nx, 74L), identical(observed_bundle$ny, 74L),
+          identical(observed_bundle$provenance$native_channels, 4563L))
+observed_dest <- file.path(dest, "data", "8602-12705")
+dir.create(observed_dest, recursive = TRUE, showWarnings = FALSE)
+stopifnot(file.copy(observed, file.path(observed_dest, "views.json"),
+                    overwrite = TRUE))
 unlink(out, recursive = TRUE)
 cat("Built atlas viewer and synthetic demo in ", dest, "\n", sep = "")

@@ -28,16 +28,43 @@
 #'   "variance_only"). These are caller-supplied assumptions, not verified by
 #'   the package. Validation must be finite on the entire fixed scoring domain.
 #'   For nonlinear features, the caller must establish the target mean and
-#'   marginal variances in feature space, not pass raw flux variances.
+#'   marginal variances in feature space, not pass raw flux variances. Optional
+#'   covariance is the full matrix in column-major order of scored entries.
+#'   Set covariance_structure="independent" only for genuinely independent
+#'   feature errors; otherwise the marginal-only worst-case bound is used.
+#'   Gaussian bounds additionally require joint_gaussian=TRUE.
 #' @param tolerance Nonnegative tolerated excess loss in weighted squared feature
 #'   units relative to the finest evaluated cut. NULL disables selection.
 #' @param alpha Family-wise one-sided error probability.
+#' @param local_domains Optional named list of logical native-grid masks fixed
+#'   before inspecting validation measurements. Each mask defines a local
+#'   scientific-loss diagnostic on the same reconstruction and observed entries.
+#' @param local_tolerances Optional named nonnegative tolerances for every local
+#'   domain. A selection with local domains requires these tolerances.
+#' @param resolution_contract Optional list declaring discovery and validation
+#'   PSF and LSF FWHM, their units, and provenance. Equal declared FWHM values
+#'   establish a matched observed-resolution comparison; no deconvolution or
+#'   intrinsic-resolution claim is made. Mismatched values are rejected.
+#' @param suggestion_method NULL by default. Set to "nominated" with
+#'   suggestion_k to report a caller-nominated display count alongside the
+#'   diagnostic curve. This is not a selected resolution or a physical-population
+#'   estimate.
+#' @param suggestion_k An evaluated chronological count nominated before
+#'   reporting it as a display suggestion. No automatic count is inferred.
+#' @param min_region_pixels Optional positive integer minimum region area,
+#'   fixed before validation. It screens cuts with sub-threshold regions.
+#'   A PSF-FWHM disk area is one conservative descriptive choice, but area
+#'   alone does not establish that a narrow or irregular region is resolved.
 #' @return List containing a profile data frame, native label maps, available
 #'   and unavailable counts, and a conditional selection or explicit abstention.
 #' @export
 partition_resolution <- function(segmentation, candidate_k=seq_len(32L),
                                  weights=NULL, validation=NULL,
-                                 tolerance=NULL, alpha=0.05) {
+                                 tolerance=NULL, alpha=0.05,
+                                 local_domains=NULL, local_tolerances=NULL,
+                                 resolution_contract=NULL,
+                                 suggestion_method=NULL,suggestion_k=NULL,
+                                 min_region_pixels=NULL) {
   h <- segmentation$hierarchy
   p <- segmentation$prepared_representation
   if (!inherits(h,"capivara_observed_hierarchy") ||
@@ -60,6 +87,11 @@ partition_resolution <- function(segmentation, candidate_k=seq_len(32L),
     stop("candidate_k must contain positive integers.")
   if (!is.numeric(alpha) || length(alpha)!=1L || !is.finite(alpha) || alpha<=0 || alpha>=1)
     stop("alpha must lie in (0,1).")
+  if (!is.null(min_region_pixels) &&
+      (!is.numeric(min_region_pixels) || length(min_region_pixels)!=1L ||
+       !is.finite(min_region_pixels) || min_region_pixels<1 ||
+       min_region_pixels!=floor(min_region_pixels)))
+    stop("min_region_pixels must be one positive integer.")
   if (!is.null(tolerance) && (!is.numeric(tolerance)||length(tolerance)!=1L||
       !is.finite(tolerance)||tolerance<0)) stop("tolerance must be finite and nonnegative.")
   candidate_k <- sort(unique(as.integer(candidate_k)))
@@ -80,6 +112,42 @@ partition_resolution <- function(segmentation, candidate_k=seq_len(32L),
   domain <- q & matrix(rep(weights>0,each=n),nrow=n)
   W <- sum(colSums(domain)*weights)
   if (!is.finite(W)||W<=0) stop("No positive weighted observed entries.")
+  if (!is.null(local_domains)) {
+    if (!is.list(local_domains) || !length(local_domains) ||
+        is.null(names(local_domains)) || anyNA(names(local_domains)) ||
+        any(!nzchar(names(local_domains))) || anyDuplicated(names(local_domains)))
+      stop("local_domains must be a nonempty named list of native-grid masks.")
+    if (!all(vapply(local_domains,function(mask)
+        is.logical(mask) && !anyNA(mask) && identical(dim(mask),dim(final)),logical(1))))
+      stop("Each local domain must be a complete logical native-grid mask.")
+  }
+  local_names <- names(local_domains)
+  local_domain <- lapply(local_domains,function(mask)
+    domain & matrix(rep(mask[original],nc),nrow=n))
+  local_W <- vapply(local_domain,function(d)sum(colSums(d)*weights),numeric(1))
+  if (any(!is.finite(local_W)|local_W<=0))
+    stop("Every local domain needs positive weighted measured entries.")
+  if (!is.null(local_tolerances) &&
+      (is.null(local_domains) || !is.numeric(local_tolerances) ||
+       !identical(names(local_tolerances),local_names) ||
+       any(!is.finite(local_tolerances)|local_tolerances<0)))
+    stop("local_tolerances must be named, finite, nonnegative and aligned to local_domains.")
+  if (!is.null(resolution_contract)) {
+    keys <- c("discovery_psf_fwhm","validation_psf_fwhm",
+              "discovery_lsf_fwhm","validation_lsf_fwhm","psf_unit","lsf_unit","source")
+    if (!is.list(resolution_contract) || !all(keys %in% names(resolution_contract)) ||
+        any(!vapply(resolution_contract[keys[1:4]],function(x)
+          is.numeric(x) && length(x)>0L && all(is.finite(x)&x>0),logical(1))) ||
+        any(!vapply(resolution_contract[keys[5:7]],function(x)
+          is.character(x) && length(x)==1L && !is.na(x) && nzchar(x),logical(1))))
+      stop("Declare finite positive PSF/LSF FWHM, units and source.")
+    for (pair in list(keys[1:2],keys[3:4])) {
+      if (!isTRUE(all.equal(resolution_contract[[pair[1]]],
+                            resolution_contract[[pair[2]]],tolerance=1e-8,
+                            check.attributes=FALSE)))
+        stop("Discovery and validation PSF/LSF must be matched before scoring.")
+    }
+  }
   X[!q] <- 0
   # Replay full chronological history once; preserve raw inversions and roots.
   group <- seq_len(n)
@@ -120,7 +188,13 @@ partition_resolution <- function(segmentation, candidate_k=seq_len(32L),
                         observed_sse=NA_real_, observed_entries=sum(domain),
                         compression_ratio=n/available,
                         internal_boundary_edges=NA_integer_,
+                        minimum_region_pixels=NA_integer_,
+                        regions_below_minimum=NA_integer_,
                         excess_validation_loss=NA_real_, upper_excess_loss=NA_real_)
+  local_profiles <- lapply(local_names,function(name) data.frame(
+    k=available, observed_mse=NA_real_, observed_entries=sum(local_domain[[name]]),
+    excess_validation_loss=NA_real_, upper_excess_loss=NA_real_))
+  names(local_profiles) <- local_names
   edges <- .four_neighbour_edges(final)
   reference_k <- max(available)
   have_validation <- !is.null(validation)
@@ -144,11 +218,44 @@ partition_resolution <- function(segmentation, candidate_k=seq_len(32L),
     Y[!domain] <- 0
     V[!domain] <- 0
     sd <- sqrt(V)
+    covariance <- validation[["covariance", exact=TRUE]]
+    covariance_structure <- if (is.null(validation[["covariance_structure", exact=TRUE]]))
+      "unknown" else validation[["covariance_structure", exact=TRUE]]
+    if (!is.character(covariance_structure) || length(covariance_structure)!=1L ||
+        !covariance_structure %in% c("unknown","independent"))
+      stop("covariance_structure must be 'unknown' or 'independent'.")
+    if (!is.null(covariance) && covariance_structure=="independent")
+      stop("Supply either full covariance or an independent-entry declaration.")
+    if (!is.null(covariance)) {
+      nv <- sum(domain)
+      if (!is.matrix(covariance) || !is.numeric(covariance) ||
+          !identical(dim(covariance),c(nv,nv)) ||
+          any(!is.finite(covariance)) ||
+          !isTRUE(all.equal(covariance,t(covariance),tolerance=1e-10)) ||
+          !isTRUE(all.equal(diag(covariance),V[domain],tolerance=1e-8)) ||
+          min(eigen(covariance,symmetric=TRUE,only.values=TRUE)$values) <
+            -1e-8*max(1,max(diag(covariance))))
+        stop("Validation covariance must be finite, symmetric, positive semidefinite and match marginal variance.")
+    }
+    if (validation$error_model=="gaussian" && !isTRUE(validation$joint_gaussian))
+      stop("Gaussian bounds require an explicitly declared jointly Gaussian validation error model.")
     base <- predict(cuts[[as.character(reference_k)]])
     # A one-sided union bound is simultaneous over every non-reference candidate.
-    tail <- alpha/max(1,length(available)-1L)
+    tail <- alpha/max(1,(length(available)-1L)*(1L+length(local_domain)))
     critical <- if (validation$error_model=="gaussian")
       stats::qnorm(tail,lower.tail=FALSE) else sqrt((1-tail)/tail)
+  }
+  score <- function(fit,mask,normalizer) {
+    a <- base-fit
+    a[!mask] <- 0
+    delta <- weighted_sum(a*(2*Y-fit-base))/normalizer
+    coefficient <- 2*a*matrix(rep(weights,each=n),nrow=n)/normalizer
+    bound_sd <- if (!is.null(covariance))
+      sqrt(max(0,drop(crossprod(coefficient[domain],covariance%*%coefficient[domain])))) else
+      if (covariance_structure=="independent")
+        sqrt(sum(coefficient[domain]^2*V[domain])) else
+        sum(abs(coefficient[domain])*sd[domain])
+    c(delta=delta,upper=delta+critical*bound_sd)
   }
   for (i in seq_along(available)) {
     lab <- cuts[[i]]
@@ -160,20 +267,28 @@ partition_resolution <- function(segmentation, candidate_k=seq_len(32L),
     profile$observed_sse[i] <- sse
     profile$observed_mse[i] <- sse/W
     profile$internal_boundary_edges[i] <- if(nrow(edges))sum(lab[edges[,1]]!=lab[edges[,2]]) else 0L
+    region_sizes <- tabulate(lab,nbins=available[i])
+    profile$minimum_region_pixels[i] <- min(region_sizes)
+    if (!is.null(min_region_pixels))
+      profile$regions_below_minimum[i] <- sum(region_sizes<min_region_pixels)
     if (have_validation) {
       # (Y-m)^2 - (Y-base)^2 = (base-m)*(2Y-m-base).
       # The contrast is linear in validation noise. No noise-floor subtraction
       # or independence between voxels is required for its expectation.
-      a <- base-fit
-      a[!domain] <- 0
-      delta <- weighted_sum(a*(2*Y-fit-base))/W
-      # By Cauchy--Schwarz, |Cov(e_i,e_j)| <= sd_i*sd_j, so this
-      # is a worst-case standard deviation over all compatible covariances.
-      bound_sd <- 2*weighted_sum(abs(a)*sd)/W
-      upper <- delta+critical*bound_sd
+      scored <- score(fit,domain,W)
+      delta <- scored[["delta"]]; upper <- scored[["upper"]]
       if (!is.finite(delta)||!is.finite(upper)) stop("Nonfinite validation contrast.")
       profile$excess_validation_loss[i] <- delta
       profile$upper_excess_loss[i] <- upper
+    }
+    if (length(local_domain)) for (name in local_names) {
+      local_profiles[[name]]$observed_mse[i] <-
+        weighted_sum(replace(resid^2,!local_domain[[name]],0))/local_W[[name]]
+      if (have_validation) {
+        scored <- score(fit,local_domain[[name]],local_W[[name]])
+        local_profiles[[name]]$excess_validation_loss[i] <- scored[["delta"]]
+        local_profiles[[name]]$upper_excess_loss[i] <- scored[["upper"]]
+      }
     }
   }
   # Same-entry, same-weight squared reconstruction error cannot increase
@@ -187,11 +302,37 @@ partition_resolution <- function(segmentation, candidate_k=seq_len(32L),
   coarse_loss <- profile$observed_mse[1]
   profile$relative_distortion <- if (coarse_loss>0)
     profile$observed_mse/coarse_loss else rep(0,nrow(profile))
+  profile$marginal_mse_gain_per_region <- c(NA_real_,
+    -diff(profile$observed_mse)/diff(profile$k))
+  profile$marginal_boundary_edges_per_region <- c(NA_real_,
+    diff(profile$internal_boundary_edges)/diff(profile$k))
+  if (!is.null(suggestion_method) &&
+      (!is.character(suggestion_method) || length(suggestion_method)!=1L ||
+       is.na(suggestion_method) || suggestion_method!="nominated"))
+    stop("suggestion_method must be NULL or 'nominated'.")
+  suggested <- NA_integer_
+  suggestion_status <- "NOT_REQUESTED"
+  if (!is.null(suggestion_k) && is.null(suggestion_method))
+    stop("suggestion_k requires suggestion_method='nominated'.")
+  if (identical(suggestion_method,"nominated")) {
+    if (!is.numeric(suggestion_k) || length(suggestion_k)!=1L ||
+        !is.finite(suggestion_k) || suggestion_k!=floor(suggestion_k) ||
+        !suggestion_k %in% available)
+      stop("Nominate one evaluated feasible count as suggestion_k.")
+    suggested <- as.integer(suggestion_k)
+    suggestion_status <- "CALLER_NOMINATED_DISPLAY_CUT"
+  }
   selected <- NA_integer_
   reason <- if (!have_validation) "NO_INDEPENDENT_VALIDATION" else
-    if (is.null(tolerance)) "NO_SCIENTIFIC_TOLERANCE" else "NO_ADMISSIBLE_CANDIDATE"
-  if (have_validation && !is.null(tolerance)) {
+    if (is.null(tolerance)) "NO_SCIENTIFIC_TOLERANCE" else
+      if (length(local_domain) && is.null(local_tolerances)) "NO_LOCAL_TOLERANCES" else
+        "NO_ADMISSIBLE_CANDIDATE"
+  if (have_validation && !is.null(tolerance) &&
+      (!length(local_domain) || !is.null(local_tolerances))) {
     ok <- profile$upper_excess_loss<=tolerance
+    if (!is.null(min_region_pixels)) ok <- ok & profile$regions_below_minimum==0L
+    if (length(local_domain)) for (name in local_names)
+      ok <- ok & local_profiles[[name]]$upper_excess_loss<=local_tolerances[[name]]
     if (any(ok)) {
       selected <- min(profile$k[ok])
       reason <- if(selected==reference_k) "REFERENCE_ONLY_NO_SUPPORTED_COMPRESSION" else
@@ -203,15 +344,27 @@ partition_resolution <- function(segmentation, candidate_k=seq_len(32L),
     map[original] <- lab
     map
   })
-  list(profile=profile,labels=native_maps,requested_k=candidate_k,
+  list(profile=profile,local_profiles=local_profiles,labels=native_maps,requested_k=candidate_k,
        unavailable_k=unavailable,coarsest_feasible_k=root_k,
        reference_k=reference_k,eligible_pixels=n,scoring_weight=W,
-       selected_k=selected,selection_status=reason,tolerance=tolerance,alpha=alpha,
+       selected_k=selected,selection_status=reason,
+       selection_abstained=is.na(selected) || identical(reason,"REFERENCE_ONLY_NO_SUPPORTED_COMPRESSION"),
+       suggested_k=suggested,suggestion_status=suggestion_status,
+       tolerance=tolerance,local_tolerances=local_tolerances,alpha=alpha,
+       min_region_pixels=min_region_pixels,
        representation_id=p$representation_id,representation=p$representation$type,
        coverage_qc=segmentation$coverage_qc,
        provenance=list(empirical="In-sample observed-entry weighted squared distortion; not information in bits",
          selection="Independent validation excess loss relative to finest evaluated cut; conditional on caller declarations",
-         covariance="Worst-case covariance bound from marginal variances; no voxel independence assumption",
+         covariance=if(have_validation && !is.null(covariance))
+           "Supplied full covariance of scored entries" else
+           if(have_validation && covariance_structure=="independent")
+             "Caller-declared independent feature errors" else
+             "Worst-case covariance bound from marginal variances; no voxel independence assumption",
+         spatial_spectral_resolution=if(is.null(resolution_contract))
+           "PSF and LSF unverified; observed convolved features only" else
+           resolution_contract,
+         spatial_area_screen="Minimum area is a necessary diagnostic, not proof of PSF resolution",
          validation_source=if(have_validation)validation$source else NULL,
          error_model=if(have_validation)validation$error_model else NULL,
          feature_weights=weights,

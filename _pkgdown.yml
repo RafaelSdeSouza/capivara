@@ -116,6 +116,7 @@ reference:
   - estimate_segment_memory
   - segment_emission_lines
   - emission_lines
+  - partition_resolution
 - title: Semantic representations
   desc: Explicit flux and shape meanings, preparation, diagnostics, and native coverage.
   contents:
@@ -127,6 +128,8 @@ reference:
   - prepare_capivara_representation
   - spectral_shape_diagnostic
   - representation_coverage_qc
+  - prepare_spectropath_profiles
+  - screen_spectropath_anomalies
 - title: Support construction
   desc: Foreground support builders used before assigning region labels.
   contents:
