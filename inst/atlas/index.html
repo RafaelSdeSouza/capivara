@@ -12,7 +12,7 @@
 <nav class="navgroup"><span class="caps">Analysis</span><a class="nav" href="../articles/semantic-representations.html">Spectral segmentation</a><a class="nav" href="../reference/segment_emission_lines.html">Emission-line segmentation</a><a class="nav" href="../articles/kinematic-analysis.html">Kinematics</a><a class="nav" href="../articles/bisymmetric-bar-model.html">Bar dynamics</a><a class="nav" href="../reference/region_geometry.html">Spatial structure</a></nav><nav class="navgroup"><span class="caps">Documentation</span><a class="nav" href="../articles/getting-started.html">Getting started</a><a class="nav" href="../articles/your-own-data.html">Analyse your data</a><a class="nav" href="../articles/canonical-api.html">R workflow</a><a class="nav" href="../articles/examples.html">Observational examples</a><a class="nav" href="../reference/index.html">API reference</a></nav>
 <div class="navfooter muted">Integral-field spectroscopy<br><a href="https://github.com/RafaelSdeSouza/capivara">Source code ↗</a></div></aside>
 <main id="content"><header class="header"><button id="rail" aria-label="Toggle navigation" aria-expanded="true">☰</button><span class="muted" id="crumb">Atlas / Cube explorer</span><div class="header-end"><span class="status" id="status" role="status">No data loaded</span><button id="theme" aria-label="Toggle colour theme">◐</button></div></header>
-<div class="content"><div class="page-heading"><div><p class="caps">Integral-field spectroscopy</p><h1 id="heading">Cube explorer</h1><p class="subtitle" id="subtitle">Select a region to inspect its spectrum, compare it with its neighbours and trace changes across the galaxy.</p></div><div><label for="file" class="muted">Open an atlas file</label><br><input id="file" class="file" type="file" accept=".json,application/json"></div></div><p id="error" role="alert" class="muted"></p>
+<div class="content"><div class="page-heading"><div><p class="caps">Integral-field spectroscopy</p><h1 id="heading">Cube explorer</h1><p class="subtitle" id="subtitle">Select a region to inspect its spectrum, compare it with its neighbours and trace changes across the galaxy.</p></div><div><div id="builtin" hidden><label for="dataset" class="muted">Explore a dataset</label><br><select id="dataset"><option value="full_flux">MaNGA 8602-12705 · full flux</option><option value="spectral_shape">MaNGA 8602-12705 · spectral shape</option><option value="demo">Simulated tutorial</option></select></div><label for="file" class="muted">Open an atlas file</label><br><input id="file" class="file" type="file" accept=".json,application/json"></div></div><p id="error" role="alert" class="muted"></p>
 <section class="empty card" id="empty"><h2>Open an atlas</h2><p>Choose an atlas.json file from your Capivara analysis. Your file stays in your browser. No data are uploaded.</p><p><a href="../articles/your-own-data.html">Learn how to create an atlas</a></p></section>
 <section id="atlas" hidden><div class="card object-strip"><div><strong id="object"></strong><small id="source"></small></div><div><strong id="regions"></strong><small>Regions</small></div><div><strong id="pixels"></strong><small>Assigned spaxels</small></div><div><strong id="representation"></strong><small>Representation</small></div></div>
 <div class="workspace"><div><div class="sectionhead"><h2>Spatial maps</h2><label class="muted"><input type="checkbox" id="outline" checked> Region outline</label></div><div class="maps" id="maps"></div><p class="muted notes">Native pixels; no celestial orientation or interpolation claimed. Grey denotes unavailable measurements. Contrast is a descriptive distance, not an anomaly probability. Flux colours show regional median density per spaxel, not native spaxel photometry.</p></div>
@@ -68,5 +68,24 @@ $("file").onchange=async e=>{try{const f=e.target.files[0];if(!f)return;if(f.siz
 $("region").onchange=e=>select(Number(e.target.value));$("prev").onclick=()=>step(-1);$("next").onclick=()=>step(1);$("outline").onchange=render;$("search").oninput=catalogue;$("sort").onchange=catalogue;
 $("export").onclick=()=>{if(!D)return;const keys=["region",...fields.map(x=>x[0])],csv=[keys.join(","),...D.regions.map(r=>keys.map(k=>r[k]===null?"":r[k]).join(","))].join("\n");const url=URL.createObjectURL(new Blob([csv],{type:"text/csv"}));const a=el("a");a.href=url;a.download="region_features.csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
 for(const b of document.querySelectorAll("[data-page]"))b.onclick=()=>show(b.dataset.page);$("theme").onclick=()=>document.documentElement.dataset.theme=document.documentElement.dataset.theme==="dark"?"light":"dark";$("rail").onclick=()=>{const small=matchMedia("(max-width:700px)").matches;const on=document.documentElement.classList.toggle(small?"mobile-nav":"rail-small");$("rail").setAttribute("aria-expanded",String(small?on:!on))};
-if(location.protocol==="https:"||location.protocol==="http:")fetch("demo.json").then(r=>{if(!r.ok)throw Error("No example");return r.json()}).then(d=>{if(!D)load(d)}).catch(()=>{});
+let datasetRevision=0;
+async function loadDataset(key){
+ const token=++datasetRevision;const demo=key==="demo";
+ const path=demo?"demo.json":"data/8602-12705/"+key+".json";
+ text("error","Loading "+(demo?"simulated example":"MaNGA observation")+"…");
+ try{const r=await fetch(path);if(!r.ok)throw Error("Dataset is unavailable.");const d=await r.json();
+ if(token!==datasetRevision)return;
+ if(demo?d.source!=="Synthetic demonstration":d.object!=="8602-12705"||d.representation!==key)throw Error("Dataset identity mismatch.");
+ load(d);if(!demo)text("status","SDSS DR17 · observed");
+ }catch(err){if(token===datasetRevision)text("error","Could not open dataset: "+err.message)}
+}
+$("file").addEventListener("change",()=>{++datasetRevision;});
+if(["https:","http:"].includes(location.protocol)){
+ $("builtin").hidden=false;
+ const q=new URLSearchParams(location.search);
+ const key=q.get("demo")==="1"?"demo":q.get("representation")==="spectral_shape"?"spectral_shape":"full_flux";
+ $("dataset").value=key;
+ $("dataset").onchange=e=>loadDataset(e.target.value);
+ loadDataset(key);
+}
 </script></body></html>
