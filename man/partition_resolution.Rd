@@ -42,7 +42,14 @@ marginal variances in feature space, not pass raw flux variances. Optional
 covariance is the full matrix in column-major order of scored entries.
 Set covariance_structure="independent" only for genuinely independent
 feature errors; otherwise the marginal-only worst-case bound is used.
-Gaussian bounds additionally require joint_gaussian=TRUE.}
+Gaussian bounds additionally require joint_gaussian=TRUE.
+With validation, consecutive evaluated cuts additionally report the
+held-out gain per added region and its simultaneous one-sided uncertainty
+threshold. Its reported standard-deviation bound is exact with a supplied
+covariance or justified independent-entry model, and conservative when
+only marginal variances are known. The gain contrast is scored directly;
+its uncertainty is not
+obtained by subtracting bounds on two losses.}
 
 \item{tolerance}{Nonnegative tolerated excess loss in weighted squared feature
 units relative to the finest evaluated cut. NULL disables selection.}

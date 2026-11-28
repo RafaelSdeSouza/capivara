@@ -78,7 +78,38 @@ test_that("full covariance sharpens bounds and resolution mismatch is rejected",
   v$covariance <- NULL; v$covariance_structure <- "independent"
   diagonal <- partition_resolution(fit,c(1L,2L,16L),validation=v,tolerance=1)
   expect_equal(diagonal$profile$upper_excess_loss,exact$profile$upper_excess_loss)
+  j <- match(2L,diagonal$profile$k)
+  expect_equal(diagonal$profile$marginal_validation_gain_per_region[j],
+               diagonal$profile$excess_validation_loss[j-1L]-
+                 diagonal$profile$excess_validation_loss[j])
+  p <- fit$prepared_representation
+  labels <- lapply(diagonal$labels,function(map) as.vector(map))
+  reconstruction <- function(lab) {
+    means <- rowsum(p$features,lab,reorder=TRUE)/as.vector(table(lab))
+    means[lab,,drop=FALSE]
+  }
+  coarse <- reconstruction(labels[[j-1L]])
+  fine <- reconstruction(labels[[j]])
+  expected_se <- sqrt(sum((2*(fine-coarse)/length(p$features))^2*0.01))
+  expect_equal(diagonal$profile$marginal_validation_gain_sd_bound[j],expected_se)
+  expect_equal(diagonal$profile$marginal_validation_gain_lower_bound[j],
+               diagonal$profile$marginal_validation_gain_per_region[j]-
+                 diagonal$profile$marginal_validation_gain_threshold[j])
+  expect_true(all(is.na(diagonal$profile[1L,c(
+    "marginal_validation_gain_per_region",
+    "marginal_validation_gain_sd_bound",
+    "marginal_validation_gain_threshold",
+    "marginal_validation_gain_lower_bound")])))
+  v$covariance <- diag(0.008,n)+matrix(0.002,n,n)
+  v$covariance_structure <- NULL
+  correlated <- partition_resolution(fit,c(1L,2L,16L),validation=v)
+  coefficient <- as.vector(2*(fine-coarse)/length(p$features))
+  expected_correlated_se <- sqrt(drop(crossprod(coefficient,
+                                                v$covariance%*%coefficient)))
+  expect_equal(correlated$profile$marginal_validation_gain_sd_bound[j],
+               expected_correlated_se)
   v$covariance <- NULL
+  v$covariance_structure <- "independent"
   expect_equal(partition_resolution(fit,c(1L,2L,16L),validation=v)$profile$upper_excess_loss,
                diagonal$profile$upper_excess_loss)
   v$joint_gaussian <- FALSE

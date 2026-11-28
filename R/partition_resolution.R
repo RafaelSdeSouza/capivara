@@ -33,6 +33,13 @@
 #'   Set covariance_structure="independent" only for genuinely independent
 #'   feature errors; otherwise the marginal-only worst-case bound is used.
 #'   Gaussian bounds additionally require joint_gaussian=TRUE.
+#'   With validation, consecutive evaluated cuts additionally report the
+#'   held-out gain per added region and its simultaneous one-sided uncertainty
+#'   threshold. Its reported standard-deviation bound is exact with a supplied
+#'   covariance or justified independent-entry model, and conservative when
+#'   only marginal variances are known. The gain contrast is scored directly;
+#'   its uncertainty is not
+#'   obtained by subtracting bounds on two losses.
 #' @param tolerance Nonnegative tolerated excess loss in weighted squared feature
 #'   units relative to the finest evaluated cut. NULL disables selection.
 #' @param alpha Family-wise one-sided error probability.
@@ -190,10 +197,18 @@ partition_resolution <- function(segmentation, candidate_k=seq_len(32L),
                         internal_boundary_edges=NA_integer_,
                         minimum_region_pixels=NA_integer_,
                         regions_below_minimum=NA_integer_,
-                        excess_validation_loss=NA_real_, upper_excess_loss=NA_real_)
+                        excess_validation_loss=NA_real_, upper_excess_loss=NA_real_,
+                        marginal_validation_gain_per_region=NA_real_,
+                        marginal_validation_gain_sd_bound=NA_real_,
+                        marginal_validation_gain_threshold=NA_real_,
+                        marginal_validation_gain_lower_bound=NA_real_)
   local_profiles <- lapply(local_names,function(name) data.frame(
     k=available, observed_mse=NA_real_, observed_entries=sum(local_domain[[name]]),
-    excess_validation_loss=NA_real_, upper_excess_loss=NA_real_))
+    excess_validation_loss=NA_real_, upper_excess_loss=NA_real_,
+    marginal_validation_gain_per_region=NA_real_,
+    marginal_validation_gain_sd_bound=NA_real_,
+    marginal_validation_gain_threshold=NA_real_,
+    marginal_validation_gain_lower_bound=NA_real_))
   names(local_profiles) <- local_names
   edges <- .four_neighbour_edges(final)
   reference_k <- max(available)
@@ -245,18 +260,20 @@ partition_resolution <- function(segmentation, candidate_k=seq_len(32L),
     critical <- if (validation$error_model=="gaussian")
       stats::qnorm(tail,lower.tail=FALSE) else sqrt((1-tail)/tail)
   }
-  score <- function(fit,mask,normalizer) {
-    a <- base-fit
+  score <- function(fit,reference,mask,normalizer) {
+    a <- reference-fit
     a[!mask] <- 0
-    delta <- weighted_sum(a*(2*Y-fit-base))/normalizer
+    delta <- weighted_sum(a*(2*Y-fit-reference))/normalizer
     coefficient <- 2*a*matrix(rep(weights,each=n),nrow=n)/normalizer
     bound_sd <- if (!is.null(covariance))
       sqrt(max(0,drop(crossprod(coefficient[domain],covariance%*%coefficient[domain])))) else
       if (covariance_structure=="independent")
         sqrt(sum(coefficient[domain]^2*V[domain])) else
         sum(abs(coefficient[domain])*sd[domain])
-    c(delta=delta,upper=delta+critical*bound_sd)
+    c(delta=delta,sd_bound=bound_sd,threshold=critical*bound_sd,
+      upper=delta+critical*bound_sd,lower=delta-critical*bound_sd)
   }
+  previous_fit <- NULL
   for (i in seq_along(available)) {
     lab <- cuts[[i]]
     fit <- predict(lab)
@@ -275,21 +292,37 @@ partition_resolution <- function(segmentation, candidate_k=seq_len(32L),
       # (Y-m)^2 - (Y-base)^2 = (base-m)*(2Y-m-base).
       # The contrast is linear in validation noise. No noise-floor subtraction
       # or independence between voxels is required for its expectation.
-      scored <- score(fit,domain,W)
+      scored <- score(fit,base,domain,W)
       delta <- scored[["delta"]]; upper <- scored[["upper"]]
       if (!is.finite(delta)||!is.finite(upper)) stop("Nonfinite validation contrast.")
       profile$excess_validation_loss[i] <- delta
       profile$upper_excess_loss[i] <- upper
+      if (i>1L) {
+        gain <- score(previous_fit,fit,domain,W)/diff(available[(i-1L):i])
+        profile$marginal_validation_gain_per_region[i] <- gain[["delta"]]
+        profile$marginal_validation_gain_sd_bound[i] <- gain[["sd_bound"]]
+        profile$marginal_validation_gain_threshold[i] <- gain[["threshold"]]
+        profile$marginal_validation_gain_lower_bound[i] <- gain[["lower"]]
+      }
     }
     if (length(local_domain)) for (name in local_names) {
       local_profiles[[name]]$observed_mse[i] <-
         weighted_sum(replace(resid^2,!local_domain[[name]],0))/local_W[[name]]
       if (have_validation) {
-        scored <- score(fit,local_domain[[name]],local_W[[name]])
+        scored <- score(fit,base,local_domain[[name]],local_W[[name]])
         local_profiles[[name]]$excess_validation_loss[i] <- scored[["delta"]]
         local_profiles[[name]]$upper_excess_loss[i] <- scored[["upper"]]
+        if (i>1L) {
+          gain <- score(previous_fit,fit,local_domain[[name]],local_W[[name]])/
+            diff(available[(i-1L):i])
+          local_profiles[[name]]$marginal_validation_gain_per_region[i] <- gain[["delta"]]
+          local_profiles[[name]]$marginal_validation_gain_sd_bound[i] <- gain[["sd_bound"]]
+          local_profiles[[name]]$marginal_validation_gain_threshold[i] <- gain[["threshold"]]
+          local_profiles[[name]]$marginal_validation_gain_lower_bound[i] <- gain[["lower"]]
+        }
       }
     }
+    previous_fit <- fit
   }
   # Same-entry, same-weight squared reconstruction error cannot increase
   # under refinement. Check the exact unweighted SSE against Ward increments.
@@ -356,6 +389,7 @@ partition_resolution <- function(segmentation, candidate_k=seq_len(32L),
        coverage_qc=segmentation$coverage_qc,
        provenance=list(empirical="In-sample observed-entry weighted squared distortion; not information in bits",
          selection="Independent validation excess loss relative to finest evaluated cut; conditional on caller declarations",
+         marginal_gain="Direct held-out contrast between consecutive evaluated cuts per added region; lower bound is simultaneous over evaluated intervals and local domains",
          covariance=if(have_validation && !is.null(covariance))
            "Supplied full covariance of scored entries" else
            if(have_validation && covariance_structure=="independent")
