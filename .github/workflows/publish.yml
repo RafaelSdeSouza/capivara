@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
   pages: write
   id-token: write
 
@@ -53,8 +54,21 @@ jobs:
           git diff --exit-code -- README.md README_files
 
       - name: Build pkgdown site
-        run: Rscript -e 'pkgdown::build_site(new_process = FALSE)'
+        run: Rscript -e 'pkgdown::build_site(new_process = FALSE, override = list(development = list(mode = "release")))'
 
+      - name: Build Galaxy Atlas
+        run: Rscript tools/build_atlas_site.R docs
+
+      - name: Retrieve verified MaNGA pilot
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          artifact-ids: 15263085705
+          run-id: 46142584504
+          github-token: ${{ github.token }}
+          path: verified-manga-pilot
+      - name: Stage observed galaxy and validate numerical products
+        run: bash tools/build_observational_atlas.sh verified-manga-pilot docs/atlas/data/8602-12705
       - name: Generate legacy redirects
         run: Rscript tools/write_website_redirects.R docs
 
