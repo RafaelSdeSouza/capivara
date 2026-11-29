@@ -36,6 +36,8 @@ jobs:
         run: Rscript -e 'pkgdown::build_site(new_process = FALSE, override = list(development = list(mode = "release")))'
       - name: Build Atlas
         run: Rscript tools/build_atlas_site.R docs
+      - name: Check Atlas JavaScript syntax and scientific presentation
+        run: node tools/check_atlas_ui.cjs docs/atlas
       - name: Generate legacy redirects
         run: Rscript tools/write_website_redirects.R docs
       - name: Check internal links and anchors
