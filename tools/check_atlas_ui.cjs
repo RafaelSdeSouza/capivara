@@ -6,9 +6,9 @@ const assert = require('node:assert/strict');
 const root = process.argv[2] || 'docs/atlas';
 const read = p => fs.readFileSync(path.join(root,p),'utf8');
 const parse = p => JSON.parse(read(p));
-const palette = ["#4477AA","#EE6677","#228833","#CCBB44","#66CCEE","#AA3377","#EE8866","#332288"];
-const workspace = read('index.html'), gallery = read('gallery.html');
-for (const [name,html] of [['index',workspace],['gallery',gallery]]) {
+const palette = ["#1E295B","#E3D75A","#4E74A6","#B58B2B","#68A69C","#C96442","#80538A","#44312A"];
+const workspace = read('index.html'), gallery = read('gallery.html'), views = read('views.html');
+for (const [name,html] of [['index',workspace],['gallery',gallery],['views',views]]) {
   const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
   assert.ok(scripts.length, name + ' scripts missing');
   for (const [i,script] of scripts.entries()) new vm.Script(script[1], {filename:name+'-'+i+'.js'});
@@ -40,10 +40,28 @@ for(const e of collection.entries){
   if(level==='review') review++;
   const svg=read('objects/'+e.object+'-regions.svg');
   for(const c of [...svg.matchAll(/fill="(#[0-9a-fA-F]{6})"/g)].map(m=>m[1])){
-    assert.ok(palette.includes(c)||c==='#F4F5F7',e.object+' unexpected thumbnail colour '+c);
+    assert.ok(palette.includes(c)||c==='#FCFCFA',e.object+' unexpected thumbnail colour '+c);
   }
   for(const c of palette) assert.ok(svg.includes('fill="'+c+'"'),e.object+' missing region colour '+c);
 }
 assert.equal(review,5);
 assert.ok(gallery.includes('index.html?object=8932-3701'));
-console.log('PASS: Atlas script syntax, 15 numerical entries, 5 review-tier entries, palette and physical navigation checks.');
+assert.ok(gallery.includes('views.html?object=8602-12705'));
+assert.ok(workspace.includes(palette[0]) && views.includes(palette[0]));
+const full = parse('data/8602-12705/views.json');
+const evidence = parse('data/8602-12705/resolution-evidence.json');
+assert.equal(full.schema,'capivara-galaxy-views-v1');
+assert.equal(full.object,'8602-12705');
+assert.equal(full.provenance.native_channels,4563);
+assert.equal(full.nx,74);
+assert.equal(full.ny,74);
+assert.equal(full.resolutions.representations[0].suggested_k,8);
+assert.deepEqual(full.resolutions.representations[0].cuts.map(c=>c.k),evidence.candidate_grid);
+assert.equal(evidence.suggested_display_k,8);
+assert.equal(evidence.across_fold_competing_curve_candidate_k,12);
+assert.match(evidence.selection_status,/^ABSTAIN:/);
+assert.ok(views.includes('scientific selection abstains'));
+const thumb = read('data/8602-12705/resolution-eight-regions.svg');
+for (const c of palette) assert.ok(thumb.includes('fill="'+c+'"'));
+assert.ok(thumb.includes('exploratory display suggestion'));
+console.log('PASS: Atlas scripts, 15 measured entries, 5 review-tier entries, original palette, full-cube case and abstention checks.');

@@ -5,6 +5,7 @@ args <- commandArgs(trailingOnly = TRUE)
 site <- normalizePath(if (length(args)) args[[1L]] else "docs", mustWork = TRUE)
 viewer <- system.file("atlas", "index.html", package = "capivara", mustWork = TRUE)
 gallery <- system.file("atlas", "gallery.html", package = "capivara", mustWork = TRUE)
+views <- system.file("atlas", "views.html", package = "capivara", mustWork = TRUE)
 starter <- system.file("tutorials", "run_prepared_cube.R",
                        package = "capivara", mustWork = TRUE)
 exporter <- system.file("tutorials", "export_semantic_atlas.R",
@@ -47,6 +48,7 @@ stopifnot(identical(demo$schema, "capivara-semantic-atlas-v1"),
           identical(demo$source, "Synthetic demonstration"),
           length(demo$regions) == demo$actual_k)
 stopifnot(file.copy(gallery, file.path(dest, "gallery.html"), overwrite = TRUE),
+          file.copy(views, file.path(dest, "views.html"), overwrite = TRUE),
           file.copy(viewer, file.path(dest, "index.html"), overwrite = TRUE),
           file.copy(file.path(out, "atlas.json"), file.path(dest, "demo.json"),
                     overwrite = TRUE))
@@ -66,10 +68,7 @@ stopifnot(identical(collection$schema, "capivara-observed-collection-v1"),
           dir.create(file.path(dest, "objects"), showWarnings = FALSE) ||
             dir.exists(file.path(dest, "objects")),
           all(file.copy(observed_files, file.path(dest, "objects"), overwrite = TRUE)))
-# Website presentation only: preserve frozen source labels, spectra and CSVs.
-# Region colours have the same categorical meaning in thumbnails and viewer.
-old_colours <- c("#1E295B", "#E3D75A", "#4E74A6", "#B58B2B", "#68A69C", "#C96442", "#80538A", "#44312A")
-new_colours <- c("#4477AA", "#EE6677", "#228833", "#CCBB44", "#66CCEE", "#AA3377", "#EE8866", "#332288")
+# Preserve frozen source labels, spectra, CSVs and original Van Gogh colours in SVG thumbnails.
 for (i in seq_along(collection$entries)) {
   entry <- collection$entries[[i]]
   target <- entry$object
@@ -89,15 +88,7 @@ for (i in seq_along(collection$entries)) {
   collection$entries[[i]]$partition_quality <- list(
     level = level, dominant_fraction = dominant, singletons = singletons,
     low_coverage = low_coverage, isolated = isolated)
-  svg_path <- file.path(product_dir, paste0(target, "-regions.svg"))
-  svg <- paste(readLines(svg_path, warn = FALSE), collapse = "\n")
   stopifnot(setequal(feature$region, seq_len(entry$n_regions)))
-  for (j in seq_along(old_colours)) {
-    svg <- gsub(paste0('fill="', old_colours[j], '"'),
-                paste0('fill="', new_colours[j], '"'), svg, fixed = TRUE)
-  }
-  svg <- gsub('fill="#FCFCFA"', 'fill="#F4F5F7"', svg, fixed = TRUE)
-  writeLines(svg, svg_path, useBytes = TRUE)
 }
 collection$screening <- list(
   interpretation = "Descriptive partition screening, not scientific validation",
@@ -113,5 +104,29 @@ stopifnot(all(c("10503-12704", "11832-12704", "12069-12704",
           !("8932-3701" %in% review_ids))
 cat(sprintf("Partition screening: %d of %d entries require review.\n",
             length(review_ids), length(collection$entries)))
+observed <- system.file("atlas", "data", "8602-12705", "views.json",
+                        package = "capivara", mustWork = TRUE)
+observed_bundle <- jsonlite::read_json(observed, simplifyVector = TRUE)
+stopifnot(identical(observed_bundle$object, "8602-12705"),
+          identical(observed_bundle$nx, 74L), identical(observed_bundle$ny, 74L),
+          identical(observed_bundle$provenance$native_channels, 4563L))
+observed_dest <- file.path(dest, "data", "8602-12705")
+dir.create(observed_dest, recursive = TRUE, showWarnings = FALSE)
+stopifnot(file.copy(observed, file.path(observed_dest, "views.json"),
+                    overwrite = TRUE))
+evidence <- system.file("atlas", "data", "8602-12705", "resolution-evidence.json",
+                        package = "capivara", mustWork = TRUE)
+evidence_bundle <- jsonlite::read_json(evidence, simplifyVector = TRUE)
+stopifnot(identical(evidence_bundle$schema, "capivara-resolution-evidence-v1"),
+          identical(evidence_bundle$object, observed_bundle$object),
+          identical(evidence_bundle$representation_id, "full_flux"),
+          NROW(evidence_bundle$folds) == 3L)
+for (name in c("resolution-evidence.json", "resolution-evidence-summary.csv",
+               "resolution-evidence.pdf", "resolution-evidence.png",
+               "resolution-eight-regions.svg")) {
+  source <- system.file("atlas", "data", "8602-12705", name,
+                        package = "capivara", mustWork = TRUE)
+  stopifnot(file.copy(source, file.path(observed_dest, name), overwrite = TRUE))
+}
 unlink(out, recursive = TRUE)
 cat("Built atlas viewer and synthetic demo in ", dest, "\n", sep = "")
