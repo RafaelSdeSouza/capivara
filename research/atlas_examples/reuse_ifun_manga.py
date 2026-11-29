@@ -239,13 +239,13 @@ def main():
                                     lineterminator="\n")
             writer.writeheader()
             writer.writerows(rows)
-    colours = ("#1E295B", "#E3D75A", "#4E74A6", "#B58B2B",
-               "#68A69C", "#C96442", "#80538A", "#44312A")
+    colours = ("#4477AA", "#EE6677", "#228833", "#CCBB44",
+               "#66CCEE", "#AA3377", "#EE8866", "#332288")
     tiles = [f'<rect x="{x}" y="{y}" width="1" height="1" fill="{colours[v-1]}"/>'
              for y, row in enumerate(labels[::-1]) for x, v in enumerate(row) if v > 0]
     svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {labels.shape[1]} {labels.shape[0]}" '
            'role="img" aria-label="Native-pixel eight-region MaNGA partition">'
-           f'<rect width="{labels.shape[1]}" height="{labels.shape[0]}" fill="#FCFCFA"/>' +
+           f'<rect width="{labels.shape[1]}" height="{labels.shape[0]}" fill="#F4F5F7"/>' +
            ''.join(tiles) + '</svg>\n')
     (out / f"{target}-regions.svg").write_text(svg, encoding="utf-8")
     print(f"{target}: {len(ids)} regions, {len(select)} verified native channels, "
