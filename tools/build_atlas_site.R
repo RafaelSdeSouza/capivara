@@ -91,6 +91,7 @@ for (i in seq_along(collection$entries)) {
     low_coverage = low_coverage, isolated = isolated)
   svg_path <- file.path(product_dir, paste0(target, "-regions.svg"))
   svg <- paste(readLines(svg_path, warn = FALSE), collapse = "\n")
+  stopifnot(setequal(feature$region, seq_len(entry$n_regions)))
   for (j in seq_along(old_colours)) {
     svg <- gsub(paste0('fill="', old_colours[j], '"'),
                 paste0('fill="', new_colours[j], '"'), svg, fixed = TRUE)
