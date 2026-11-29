@@ -1,0 +1,4 @@
+held_out_set,eligible_pixels,scored_native_entries,independent_channel_crossing_k,arbitrary_channel_correlation_crossing_k,k8_regions_below_22_pixels,min_region_pixels_k8,psf_fwhm_r_discovery_median_arcsec,psf_fwhm_r_validation_median_arcsec,lsfpost_discovery_median_native_pixels,lsfpost_validation_median_native_pixels
+1,3169,14405881,64,24,1,9,1.3789847493171692,1.425148606300354,1.4570996761322021,1.4366148710250854
+2,3175,14421487,48,12,0,25,1.4057238101959229,1.3930866718292236,1.455680012702942,1.4390345811843872
+3,3112,14128525,48,24,2,12,1.4085274934768677,1.3468397855758667,1.4377796649932861,1.4701972007751465

@@ -62,5 +62,18 @@ observed_dest <- file.path(dest, "data", "8602-12705")
 dir.create(observed_dest, recursive = TRUE, showWarnings = FALSE)
 stopifnot(file.copy(observed, file.path(observed_dest, "views.json"),
                     overwrite = TRUE))
+evidence <- system.file("atlas", "data", "8602-12705", "resolution-evidence.json",
+                        package = "capivara", mustWork = TRUE)
+evidence_bundle <- jsonlite::read_json(evidence, simplifyVector = TRUE)
+stopifnot(identical(evidence_bundle$schema, "capivara-resolution-evidence-v1"),
+          identical(evidence_bundle$object, observed_bundle$object),
+          identical(evidence_bundle$representation_id, "full_flux"),
+          NROW(evidence_bundle$folds) == 3L)
+for (name in c("resolution-evidence.json", "resolution-evidence-summary.csv",
+               "resolution-evidence.pdf", "resolution-evidence.png")) {
+  source <- system.file("atlas", "data", "8602-12705", name,
+                        package = "capivara", mustWork = TRUE)
+  stopifnot(file.copy(source, file.path(observed_dest, name), overwrite = TRUE))
+}
 unlink(out, recursive = TRUE)
 cat("Built atlas viewer and synthetic demo in ", dest, "\n", sep = "")
