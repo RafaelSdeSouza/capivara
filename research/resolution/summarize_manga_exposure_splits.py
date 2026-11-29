@@ -8,6 +8,7 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.colors import BoundaryNorm, ListedColormap
 from scipy.stats import norm
 
 
@@ -49,10 +50,16 @@ def main(output_root, publication_dir=None):
     reference = folds[2]
     shape = reference["split"]["shape_r_x_y_wave"]
     nx, ny = shape[:2]
+    categorical = ListedColormap((
+        "#1E295B", "#E3D75A", "#4E74A6", "#B58B2B", "#68A69C", "#C96442",
+        "#80538A", "#44312A", "#82B7D3", "#D6A65A", "#2D6B68", "#A74E62",
+    ))
+    categorical.set_bad("#DEDCD5")
+    region_norm = BoundaryNorm(np.arange(0.5, 13.5), categorical.N)
     for ax, k in zip(axes[0], (4, 8, 12)):
         lab = np.fromfile(reference["path"] / f"labels-k{k}.i32", dtype="<i4").reshape(ny, nx)
         ax.imshow(np.ma.masked_where(lab == 0, lab), origin="lower",
-                  interpolation="nearest", cmap="tab20")
+                  interpolation="nearest", cmap=categorical, norm=region_norm)
         ax.set_title(f"{k} regions")
         ax.set_xlabel("Native x pixel")
         ax.set_ylabel("Native y pixel")

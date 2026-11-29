@@ -160,6 +160,12 @@ explore_galaxy <- function(analysis, output_dir = tempfile("capivara-atlas-"),
   # referring to a nonexistent adjacent pkgdown directory.
   html <- gsub('href="../articles/',
                'href="https://rafaelsdesouza.com.br/capivara/articles/', html, fixed=TRUE)
+  html <- gsub('href="../reference/',
+               'href="https://rafaelsdesouza.com.br/capivara/reference/', html, fixed=TRUE)
+  html <- gsub('href="gallery.html"',
+               'href="https://rafaelsdesouza.com.br/capivara/atlas/gallery.html"', html, fixed=TRUE)
+  html <- gsub('src="../reference/',
+               'src="https://rafaelsdesouza.com.br/capivara/reference/', html, fixed=TRUE)
   payload <- paste0("<script>load(JSON.parse(new TextDecoder().decode(Uint8Array.from(atob('",
                     encoded,"'),c=>c.charCodeAt(0)))));</script>")
   if (!grepl("</body>",html,fixed=TRUE)) stop("Atlas template missing body terminator.")

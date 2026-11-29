@@ -52,6 +52,58 @@ stopifnot(file.copy(gallery, file.path(dest, "gallery.html"), overwrite = TRUE),
           file.copy(viewer, file.path(dest, "index.html"), overwrite = TRUE),
           file.copy(file.path(out, "atlas.json"), file.path(dest, "demo.json"),
                     overwrite = TRUE))
+observed <- system.file("atlas", "objects", package = "capivara", mustWork = TRUE)
+observed_files <- list.files(observed, full.names = TRUE)
+collection <- jsonlite::read_json(file.path(observed, "collection.json"),
+                                  simplifyVector = FALSE)
+stopifnot(identical(collection$schema, "capivara-observed-collection-v1"),
+          length(collection$entries) == 15L,
+          all(vapply(collection$entries, function(entry) {
+            id <- entry$object
+            all(file.exists(file.path(observed, paste0(id, c(
+              ".json", "-regions.svg", "-region_features.csv",
+              "-region_adjacency.csv")))))
+          }, logical(1))),
+          length(observed_files) > 0L,
+          dir.create(file.path(dest, "objects"), showWarnings = FALSE) ||
+            dir.exists(file.path(dest, "objects")),
+          all(file.copy(observed_files, file.path(dest, "objects"), overwrite = TRUE)))
+# Preserve frozen source labels, spectra, CSVs and original Van Gogh colours in SVG thumbnails.
+for (i in seq_along(collection$entries)) {
+  entry <- collection$entries[[i]]
+  target <- entry$object
+  product_dir <- file.path(dest, "objects")
+  feature <- utils::read.csv(file.path(product_dir, paste0(target, "-region_features.csv")))
+  stopifnot(nrow(feature) == entry$n_regions,
+            sum(feature$n_spaxels) == entry$n_spaxels,
+            all(is.finite(feature$complete_fraction)),
+            all(feature$complete_fraction >= 0 & feature$complete_fraction <= 1),
+            all(feature$n_spaxels > 0))
+  dominant <- max(feature$n_spaxels) / sum(feature$n_spaxels)
+  singletons <- sum(feature$n_spaxels == 1)
+  low_coverage <- sum(feature$complete_fraction < 0.7)
+  isolated <- sum(feature$n_neighbours == 0)
+  level <- if (dominant >= 0.9 || singletons >= 3L) "review" else
+    if (dominant >= 0.7 || singletons > 0L || low_coverage > 0L) "caution" else "unflagged"
+  collection$entries[[i]]$partition_quality <- list(
+    level = level, dominant_fraction = dominant, singletons = singletons,
+    low_coverage = low_coverage, isolated = isolated)
+  stopifnot(setequal(feature$region, seq_len(entry$n_regions)))
+}
+collection$screening <- list(
+  interpretation = "Descriptive partition screening, not scientific validation",
+  review = "Dominant region >= 90% or >= 3 singletons",
+  caution = "Dominant region >= 70%, any singleton or any region below 70% complete channels")
+jsonlite::write_json(collection, file.path(dest, "objects", "collection.json"),
+                     auto_unbox = TRUE, digits = NA, na = "null")
+# The review tier is preserved and explicitly separated from the main gallery.
+review_ids <- vapply(Filter(function(e) e$partition_quality$level == "review",
+                            collection$entries), function(e) e$object, character(1))
+stopifnot(all(c("10503-12704", "11832-12704", "12069-12704",
+                "11830-6103", "10218-12703") %in% review_ids),
+          !("8932-3701" %in% review_ids))
+cat(sprintf("Partition screening: %d of %d entries require review.\n",
+            length(review_ids), length(collection$entries)))
 observed <- system.file("atlas", "data", "8602-12705", "views.json",
                         package = "capivara", mustWork = TRUE)
 observed_bundle <- jsonlite::read_json(observed, simplifyVector = TRUE)
@@ -70,7 +122,8 @@ stopifnot(identical(evidence_bundle$schema, "capivara-resolution-evidence-v1"),
           identical(evidence_bundle$representation_id, "full_flux"),
           NROW(evidence_bundle$folds) == 3L)
 for (name in c("resolution-evidence.json", "resolution-evidence-summary.csv",
-               "resolution-evidence.pdf", "resolution-evidence.png")) {
+               "resolution-evidence.pdf", "resolution-evidence.png",
+               "resolution-eight-regions.svg")) {
   source <- system.file("atlas", "data", "8602-12705", name,
                         package = "capivara", mustWork = TRUE)
   stopifnot(file.copy(source, file.path(observed_dest, name), overwrite = TRUE))
