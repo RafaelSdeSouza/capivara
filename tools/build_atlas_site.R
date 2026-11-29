@@ -66,5 +66,51 @@ stopifnot(identical(collection$schema, "capivara-observed-collection-v1"),
           dir.create(file.path(dest, "objects"), showWarnings = FALSE) ||
             dir.exists(file.path(dest, "objects")),
           all(file.copy(observed_files, file.path(dest, "objects"), overwrite = TRUE)))
+# Website presentation only: preserve frozen source labels, spectra and CSVs.
+# Region colours have the same categorical meaning in thumbnails and viewer.
+old_colours <- c("#1E295B", "#E3D75A", "#4E74A6", "#B58B2B", "#68A69C", "#C96442", "#80538A", "#44312A")
+new_colours <- c("#4477AA", "#EE6677", "#228833", "#CCBB44", "#66CCEE", "#AA3377", "#EE8866", "#332288")
+for (i in seq_along(collection$entries)) {
+  entry <- collection$entries[[i]]
+  target <- entry$object
+  product_dir <- file.path(dest, "objects")
+  feature <- utils::read.csv(file.path(product_dir, paste0(target, "-region_features.csv")))
+  stopifnot(nrow(feature) == entry$n_regions,
+            sum(feature$n_spaxels) == entry$n_spaxels,
+            all(is.finite(feature$complete_fraction)),
+            all(feature$complete_fraction >= 0 & feature$complete_fraction <= 1),
+            all(feature$n_spaxels > 0))
+  dominant <- max(feature$n_spaxels) / sum(feature$n_spaxels)
+  singletons <- sum(feature$n_spaxels == 1)
+  low_coverage <- sum(feature$complete_fraction < 0.7)
+  isolated <- sum(feature$n_neighbours == 0)
+  level <- if (dominant >= 0.9 || singletons >= 3L) "review" else
+    if (dominant >= 0.7 || singletons > 0L || low_coverage > 0L) "caution" else "unflagged"
+  collection$entries[[i]]$partition_quality <- list(
+    level = level, dominant_fraction = dominant, singletons = singletons,
+    low_coverage = low_coverage, isolated = isolated)
+  svg_path <- file.path(product_dir, paste0(target, "-regions.svg"))
+  svg <- paste(readLines(svg_path, warn = FALSE), collapse = "\n")
+  for (j in seq_along(old_colours)) {
+    svg <- gsub(paste0('fill="', old_colours[j], '"'),
+                paste0('fill="', new_colours[j], '"'), svg, fixed = TRUE)
+  }
+  svg <- gsub('fill="#FCFCFA"', 'fill="#F4F5F7"', svg, fixed = TRUE)
+  writeLines(svg, svg_path, useBytes = TRUE)
+}
+collection$screening <- list(
+  interpretation = "Descriptive partition screening, not scientific validation",
+  review = "Dominant region >= 90% or >= 3 singletons",
+  caution = "Dominant region >= 70%, any singleton or any region below 70% complete channels")
+jsonlite::write_json(collection, file.path(dest, "objects", "collection.json"),
+                     auto_unbox = TRUE, digits = NA, na = "null")
+# The review tier is preserved and explicitly separated from the main gallery.
+review_ids <- vapply(Filter(function(e) e$partition_quality$level == "review",
+                            collection$entries), function(e) e$object, character(1))
+stopifnot(all(c("10503-12704", "11832-12704", "12069-12704",
+                "11830-6103", "10218-12703") %in% review_ids),
+          !("8932-3701" %in% review_ids))
+cat(sprintf("Partition screening: %d of %d entries require review.\n",
+            length(review_ids), length(collection$entries)))
 unlink(out, recursive = TRUE)
 cat("Built atlas viewer and synthetic demo in ", dest, "\n", sep = "")
