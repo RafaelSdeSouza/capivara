@@ -13,7 +13,7 @@ knitr::opts_chunk$set(collapse=TRUE, comment="#>")
 
 What can you learn about a galaxy by comparing its spectra across the sky? Explore these examples from real MaNGA observations, compare different ways of defining regions, and use the same tools on your own data.
 
-Open the [Galaxy Atlas collection](../atlas/gallery.html) to browse individual observed examples and compare their region maps. The current observational collection displays the original figures; the interactive numerical workspace uses exported spectra and labels.
+Open the [Galaxy Atlas collection](../atlas/gallery.html) to browse individual observed examples and compare their region maps. The collection retains the original published figures and includes 15 frozen MaNGA numerical partitions with native regional spectra. The interactive workspace reports region size, spectral coverage, uncertainty where available, and descriptive neighbour contrast. Partitions with at least 90% of assigned spaxels in one region or at least three single-spaxel regions are separated for review; these screening thresholds do not constitute a scientific quality certification. Emission-line, stellar-population and dynamical maps have not yet been exported for these entries.
 
 ## Explore the MaNGA galaxy collection
 
